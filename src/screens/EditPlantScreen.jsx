@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import {
+    ActivityIndicator,
+    Alert,
     Image,
     Keyboard,
     KeyboardAvoidingView,
@@ -13,11 +15,21 @@ import {
     View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+
+import { editPlant, getPlantById } from '../services/plantService';
+import { schedulePlantReminder } from '../services/notificationService';
+
+import useForm from '../hooks/useForm';
+import useKeyboardAwareScroll from '../hooks/useKeyboardAwareScroll';
+
+import { getLastWatered } from '../utils/getLastWatered';
+import { toCatalogPlant } from '../utils/toCatalogPlant';
 
 import PlantField from '../components/plant-form/PlantField';
 import Choice from '../components/plant-form/Choice';
-
-import samplePlants from '../data/plants';
+import LoadingIndicator from '../components/loading-indicator/LoadingIndicator';
+import PlantReminderToggle from '../components/notificanions/PlantReminderToggle';
 
 import { colors } from '../theme';
 
@@ -27,47 +39,50 @@ const lightOptions = [
     { label: 'Direct sun', value: 'Direct sunlight', icon: 'sunny-outline' },
 ];
 
+const wateredOptions = [
+    { label: 'Today', value: 0 },
+    { label: 'Yesterday', value: 1 },
+    { label: 'Not sure', value: null },
+];
+
+const initialValues = {
+    name: '',
+    species: '',
+    location: '',
+    wateringFrequencyDays: 7,
+    lastWateredDaysAgo: null,
+    lightPreference: 'Bright indirect light',
+    remindersEnabled: false,
+    notes: '',
+}
+
 export default function EditPlantScreen({
     route,
     navigation,
-    onCancel,
     onTakePhoto,
     onChoosePhoto,
-    onSaveChanges,
+    photoSource = null,
 }) {
     const { plantId } = route.params;
-    const plant = samplePlants.find((plant) => plant.id === plantId);
+    const [plantData, setPlantData] = useState(null);
 
-    const photoSource = plant.image ?? null;
-
-    const [values, setValues] = useState({
-        name: plant.name ?? '',
-        species: plant.species ?? '',
-        location: plant.location ?? '',
-        wateringFrequencyDays: plant.wateringFrequencyDays ?? 7,
-        lastWateredDaysAgo: plant.lastWateredDaysAgo ?? null,
-        lightPreference: plant.lightPreference ?? 'Bright indirect light',
-        remindersEnabled: plant.remindersEnabled ?? false,
-        notes: plant.notes ?? '',
-    });
     const [nameError, setNameError] = useState('');
+    const [loading, setLoading] = useState(true);
+    const [submitting, setSubmitting] = useState(false);
+    const [loadingError, setLoadingError] = useState('');
+    const [submitError, setSubmitError] = useState('');
+    const [reloadKey, setReloadKey] = useState(0);
+    const [reminderBusy, setReminderBusy] = useState(false);
+    const initialLastWateredDaysAgo = useRef(null);
 
-    const wateredOptions = [
-        ...(Number.isInteger(plant.lastWateredDaysAgo) && plant.lastWateredDaysAgo > 1
-            ? [{ label: `${plant.lastWateredDaysAgo} days ago`, value: plant.lastWateredDaysAgo }]
-            : []),
-        { label: 'Today', value: 0 },
-        { label: 'Yesterday', value: 1 },
-        { label: 'Not sure', value: null },
-    ];
+    const submittingRef = useRef(false);
+    const nameInput = useRef(null);
+    const speciesInput = useRef(null);
+    const locationInput = useRef(null);
+    const notesInput = useRef(null);
+    const mounted = useRef(false);
 
-    const changeHandler = (field, value) => {
-        setValues((previous) => ({ ...previous, [field]: value }))
-
-        if (field === 'name') {
-            setNameError('');
-        };
-    };
+    const { scrollRef, focusInput, blurInput, onScroll, ensureInputVisible } = useKeyboardAwareScroll();
 
     const changeWateringFrequency = (change) => {
         setValues((previous) => ({
@@ -76,28 +91,152 @@ export default function EditPlantScreen({
         }));
     };
 
-    const saveChangesHandler = () => {
+    useEffect(() => {
+        mounted.current = true;
+
+        return () => {
+            mounted.current = false
+        }
+    }, []);
+
+    const editPlantHandler = async (values) => {
+        console.log('Save handler called', {
+            loading,
+            hasPlant: Boolean(plantData),
+            submitting: submittingRef.current,
+            reminderBusy,
+        });
+
+        if (loading || !plantData || submittingRef.current || reminderBusy) {
+            return;
+        }
+
+        setNameError('');
+        setSubmitError('');
+
         const name = values.name.trim();
 
         if (!name) {
             setNameError('Please give your plant a name');
+            nameInput.current?.focus();
             return;
         }
 
         Keyboard.dismiss();
 
-        onSaveChanges?.(plant.id, {
-            ...values,
-            name,
-            species: values.species.trim(),
-            location: values.location.trim(),
-            notes: values.notes.trim(),
-            photoSource,
-        });
+        submittingRef.current = true;
+        setSubmitting(true);
+
+        try {
+            const editedPlant = await editPlant(plantId, {
+                name,
+                species: values.species.trim(),
+                location: values.location.trim(),
+                wateringFrequencyDays: values.wateringFrequencyDays,
+                lastWateredAt: values.lastWateredDaysAgo === initialLastWateredDaysAgo.current
+                    ? plantData.lastWateredAt
+                    : getLastWatered(values.lastWateredDaysAgo),
+                lightPreference: values.lightPreference,
+                remindersEnabled: values.remindersEnabled,
+                notes: values.notes.trim(),
+                imagePath: null,
+            });
+
+            const warning = await schedulePlantReminder(editedPlant);
+
+            if (warning && mounted.current) {
+                Alert.alert('Plant saved', warning);
+            }
+
+            if (mounted.current) {
+                navigation.goBack();
+            }
+        } catch (err) {
+            console.error('Saving failed:', err);
+            if (mounted.current) {
+                setSubmitError(typeof err?.message === 'string' && err.message
+                    ? err.message
+                    : 'Could not save the changes. Please try again.',
+                );
+            }
+        } finally {
+            submittingRef.current = false;
+
+            if (mounted.current) {
+                setSubmitting(false);
+            }
+        }
     };
 
-    const onBack = () => {
-        return navigation.goBack();
+    const { values, setValues, register, changeHandler, formAction } = useForm(
+        editPlantHandler,
+        initialValues
+    );
+
+    useFocusEffect(useCallback(() => {
+        let active = true;
+
+        const loadPlant = async () => {
+            setLoading(true);
+            setLoadingError('');
+
+            try {
+                const data = await getPlantById(plantId);
+
+                if (active) {
+                    setPlantData(data);
+
+                    if (data) {
+                        const mappedPlant = toCatalogPlant(data, getLastWatered(0));
+
+                        initialLastWateredDaysAgo.current = mappedPlant.daysAgo;
+
+                        setValues({
+                            name: data.name ?? '',
+                            species: data.species ?? '',
+                            location: data.location ?? '',
+                            wateringFrequencyDays: data.wateringFrequencyDays ?? 7,
+                            lastWateredDaysAgo: mappedPlant.daysAgo,
+                            lightPreference: data.lightPreference ?? 'Bright indirect light',
+                            remindersEnabled: data.remindersEnabled ?? false,
+                            notes: data.notes ?? '',
+                        })
+                    }
+                }
+            } catch (err) {
+                if (active) {
+                    setPlantData(null);
+                    setLoadingError(typeof err?.message === 'string' && err.message
+                        ? err.message
+                        : 'Could not load the plant. Please try again',
+                    );
+                }
+            } finally {
+                if (active) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        loadPlant();
+
+        return () => {
+            active = false;
+        }
+    }, [plantId, reloadKey, setValues]));
+
+    if (loading) {
+        return <LoadingIndicator message="Gathering plant profile..." fullScreen />;
+    }
+
+    if (loadingError) {
+        return (
+            <ErrorMessage
+                message={loadingError}
+                onRetry={() => setReloadKey((previous) => previous + 1)}
+                fullScreen
+            />
+        );
     }
 
     return (
@@ -105,7 +244,7 @@ export default function EditPlantScreen({
             <View style={styles.toolbar}>
                 <Pressable
                     style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
-                    onPress={onBack}
+                    onPress={() => navigation.goBack()}
                     accessibilityRole="button"
                     accessibilityLabel="Go back"
                 >
@@ -120,14 +259,20 @@ export default function EditPlantScreen({
             <KeyboardAvoidingView
                 style={styles.keyboardContainer}
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                enabled={Platform.OS === 'android'}
             >
                 <ScrollView
+                    ref={scrollRef}
                     style={styles.scroll}
                     contentContainerStyle={styles.content}
                     contentInsetAdjustmentBehavior="never"
                     showsVerticalScrollIndicator={false}
                     keyboardShouldPersistTaps="handled"
-                    keyboardDismissMode="on-drag"
+                    keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                    automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+                    onScroll={onScroll}
+                    scrollEventThrottle={16}
+                    onLayout={ensureInputVisible}
                 >
                     <View style={styles.introduction}>
                         <Text style={styles.title} accessibilityRole="header">Keep your plant up to date</Text>
@@ -186,8 +331,10 @@ export default function EditPlantScreen({
                                 required
                                 icon="leaf-outline"
                                 placeholder="e.g. Monstera"
-                                value={values.name}
-                                onChangeText={(value) => changeHandler('name', value)}
+                                {...register('name')}
+                                inputRef={nameInput}
+                                onFocus={() => focusInput(nameInput.current)}
+                                onBlur={() => blurInput(nameInput.current)}
                                 error={nameError}
                                 maxLength={80}
                             />
@@ -195,8 +342,10 @@ export default function EditPlantScreen({
                                 label='Species (optional)'
                                 icon="flower-outline"
                                 placeholder="e.g. Monstera deliciosa"
-                                value={values.species}
-                                onChangeText={(value) => changeHandler('species', value)}
+                                {...register('species')}
+                                inputRef={speciesInput}
+                                onFocus={() => focusInput(speciesInput.current)}
+                                onBlur={() => blurInput(speciesInput.current)}
                                 autoCorrect={false}
                                 maxLength={120}
                             />
@@ -204,8 +353,10 @@ export default function EditPlantScreen({
                                 label='Location (optional)'
                                 icon="location-outline"
                                 placeholder="e.g. Living room"
-                                value={values.location}
-                                onChangeText={(value) => changeHandler('location', value)}
+                                {...register('location')}
+                                inputRef={locationInput}
+                                onFocus={() => focusInput(locationInput.current)}
+                                onBlur={() => blurInput(locationInput.current)}
                                 maxLength={100}
                             />
                         </View>
@@ -303,23 +454,13 @@ export default function EditPlantScreen({
                         </View>
                     </View>
 
-                    <View style={styles.reminderCard}>
-                        <View style={styles.reminderIcon} accessible={false}>
-                            <Ionicons name="notifications-outline" size={22} color={colors.primaryGreen} />
-                        </View>
-                        <View style={styles.reminderCopy} accessible={false}>
-                            <Text style={styles.reminderTitle}>Watering reminders</Text>
-                            <Text style={styles.hint}>Remind me when watering is due.</Text>
-                        </View>
-                        <Switch
-                            value={values.remindersEnabled}
-                            onValueChange={(value) => changeHandler('remindersEnabled', value)}
-                            trackColor={{ false: '#D7DDCE', true: '#B6CC9E' }}
-                            thumbColor={values.remindersEnabled ? colors.primaryGreen : "#FFFFFF"}
-                            ios_backgroundColor="#D7DDCE"
-                            accessibilityLabel="Watering reminders"
-                        />
-                    </View>
+                    <PlantReminderToggle
+                        value={values.remindersEnabled}
+                        onChange={(enabled) => changeHandler('remindersEnabled', enabled)}
+                        hasWateringDate={values.lastWateredDaysAgo !== null}
+                        disabled={submitting}
+                        onBusyChange={setReminderBusy}
+                    />
 
                     <View style={styles.section}>
                         <PlantField
@@ -327,6 +468,10 @@ export default function EditPlantScreen({
                             icon="document-text-outline"
                             placeholder="A gift from a friend? A favourite sunny spot? Write it here."
                             value={values.notes}
+                            inputRef={notesInput}
+                            onFocus={() => focusInput(notesInput.current)}
+                            onBlur={() => blurInput(notesInput.current)}
+                            onContentSizeChange={ensureInputVisible}
                             onChangeText={(value) => changeHandler('notes', value)}
                             multiline
                             maxLength={1000}
@@ -334,18 +479,36 @@ export default function EditPlantScreen({
                     </View>
 
                     <Pressable
-                        style={({ pressed }) => [styles.submitButton, pressed && styles.pressed]}
-                        onPress={saveChangesHandler}
+                        style={({ pressed }) => [styles.submitButton, (submitting || reminderBusy) && styles.disabled, pressed && !submitting && !reminderBusy && styles.pressed]}
+                        onPress={formAction}
+                        disabled={submitting || reminderBusy}
                         accessibilityRole="button"
-                        accessibilityLabel="Save plant changes"
+                        accessibilityLabel={submitting
+                            ? 'Saving plant changes'
+                            : reminderBusy
+                                ? 'Updating reminder preference'
+                                : "Save plant changes"
+                        }
+                        accessibilityState={{ disabled: submitting || reminderBusy, busy: submitting || reminderBusy }}
                     >
-                        <Ionicons name="checkmark-circle-outline" size={23} color="#FFFFFF" />
-                        <Text style={styles.submitText}>Save changes</Text>
+                        {submitting ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                            <Ionicons name="checkmark-circle-outline" size={23} color="#FFFFFF" />
+                        )}
+                        <Text style={styles.submitText} accessibilityLiveRegion='polite'>
+                            {submitting
+                                ? 'Saving plant changes...'
+                                : reminderBusy
+                                    ? 'Updating reminders...'
+                                    : 'Save plant changes'
+                            }
+                        </Text>
                     </Pressable>
 
                     <Pressable
                         style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
-                        onPress={onCancel ?? onBack}
+                        onPress={() => navigation.goBack()}
                         accessibilityRole="button"
                         accessibilityLabel="Cancel editing plant"
                     >
@@ -358,7 +521,7 @@ export default function EditPlantScreen({
                     </View>
                 </ScrollView>
             </KeyboardAvoidingView>
-        </SafeAreaView>
+        </SafeAreaView >
     );
 }
 
