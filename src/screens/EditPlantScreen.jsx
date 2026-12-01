@@ -28,8 +28,10 @@ import { toCatalogPlant } from '../utils/toCatalogPlant';
 
 import PlantField from '../components/plant-form/PlantField';
 import Choice from '../components/plant-form/Choice';
-import LoadingIndicator from '../components/loading-indicator/LoadingIndicator';
 import PlantReminderToggle from '../components/notificanions/PlantReminderToggle';
+import LoadingIndicator from '../components/loading-indicator/LoadingIndicator';
+import ErrorMessage from '../components/error-message/ErrorMessage';
+import NotFound from '../components/not-found/NotFound';
 
 import { colors } from '../theme';
 
@@ -84,12 +86,24 @@ export default function EditPlantScreen({
 
     const { scrollRef, focusInput, blurInput, onScroll, ensureInputVisible } = useKeyboardAwareScroll();
 
+    const savedDaysAgo = initialLastWateredDaysAgo.current;
+
     const changeWateringFrequency = (change) => {
         setValues((previous) => ({
             ...previous,
             wateringFrequencyDays: Math.min(30, Math.max(1, previous.wateringFrequencyDays + change)),
         }));
     };
+
+    const editWateredOptions = [
+        ...(Number.isInteger(savedDaysAgo) && savedDaysAgo > 1
+            ? [{
+                label: `${savedDaysAgo} days ago`,
+                value: savedDaysAgo,
+            }]
+            : []),
+        ...wateredOptions,
+    ];
 
     useEffect(() => {
         mounted.current = true;
@@ -100,12 +114,6 @@ export default function EditPlantScreen({
     }, []);
 
     const editPlantHandler = async (values) => {
-        console.log('Save handler called', {
-            loading,
-            hasPlant: Boolean(plantData),
-            submitting: submittingRef.current,
-            reminderBusy,
-        });
 
         if (loading || !plantData || submittingRef.current || reminderBusy) {
             return;
@@ -139,7 +147,6 @@ export default function EditPlantScreen({
                 lightPreference: values.lightPreference,
                 remindersEnabled: values.remindersEnabled,
                 notes: values.notes.trim(),
-                imagePath: null,
             });
 
             const warning = await schedulePlantReminder(editedPlant);
@@ -237,6 +244,10 @@ export default function EditPlantScreen({
                 fullScreen
             />
         );
+    }
+
+    if (!plantData) {
+        return <NotFound />
     }
 
     return (
@@ -421,7 +432,7 @@ export default function EditPlantScreen({
                             <View style={styles.field}>
                                 <Text style={styles.fieldLabel}>Last watered</Text>
                                 <View style={styles.choices}>
-                                    {wateredOptions.map((option) => (
+                                    {editWateredOptions.map((option) => (
                                         <Choice
                                             key={option.label}
                                             label={option.label}
@@ -505,6 +516,11 @@ export default function EditPlantScreen({
                             }
                         </Text>
                     </Pressable>
+                    {submitError ? (
+                        <Text accessibilityRole='alert'>
+                            {submitError}
+                        </Text>
+                    ) : null}
 
                     <Pressable
                         style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
