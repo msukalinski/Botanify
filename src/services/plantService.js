@@ -83,6 +83,35 @@ export async function createPlant(newPlant) {
     return data;
 }
 
+export async function editPlant(plantId, plant) {
+    const {
+        data: { user },
+        error: authError
+    } = await supabase.auth.getUser();
+
+    if (authError) {
+        throw authError;
+    }
+
+    if (!user) {
+        throw new Error('Log in to edit plant');
+    }
+
+    const { data, error } = await supabase
+        .from('plants')
+        .update(plant)
+        .eq('id', plantId)
+        .eq('ownerId', user.id)
+        .select()
+        .single();
+
+    if (error) {
+        throw error;
+    }
+
+    return data;
+}
+
 export async function updateWaterDate(plantId) {
     const {
         data: { user },
