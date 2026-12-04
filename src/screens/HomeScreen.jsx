@@ -30,7 +30,6 @@ import PlantCareBasics from "../components/home/PlantCareBasics";
 
 export default function HomeScreen({
     navigation,
-    route
 }) {
     const insets = useSafeAreaInsets();
     const { width, fontScale } = useWindowDimensions();
@@ -74,9 +73,11 @@ export default function HomeScreen({
         }
     }, [reloadKey]));
 
-    const plants = useMemo(() => plantData.map((plant) => {
-        return toCatalogPlant(plant, today);
-    }), [plantData, today]);
+    const plants = useMemo(() => plantData
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((plant) => {
+            return toCatalogPlant(plant, today);
+        }), [plantData, today]);
 
     const scrollViewPlants = plants.slice(0, 6);
 

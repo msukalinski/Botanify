@@ -56,9 +56,9 @@ export default function CatalogPlantCard({
                     accessibilityRole="button"
                     accessibilityLabel={`Open ${plant.name} in ${plant.location}`}
                 >
-                    {plant.image ? (
+                    {plant.imagePath ? (
                         <Image
-                            source={plant.image}
+                            source={{ uri: plant.imagePath }}
                             style={styles.plantImage}
                             accessible={false}
                         />

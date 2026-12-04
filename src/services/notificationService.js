@@ -16,7 +16,7 @@ function getNotifications() {
             handleNotification: async () => ({
                 shouldShowBanner: true,
                 shouldShowList: true,
-                shouldPlaySound: true,
+                shouldPlaySound: false,
                 shouldSetBadge: false,
             }),
         });

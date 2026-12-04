@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import Ionicons from '@react-native-vector-icons/ionicons';
+import * as ImagePicker from 'expo-image-picker';
 import {
     ActivityIndicator,
     Alert,
@@ -17,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { createPlant } from '../services/plantService';
 import { schedulePlantReminder } from '../services/notificationService';
+import { deletePlantPhoto, uploadPlantPhoto } from '../services/photoService';
 
 import PlantField from '../components/plant-form/PlantField';
 import Choice from '../components/plant-form/Choice';
@@ -53,9 +55,6 @@ const initialValues = {
 
 export default function CreatePlantScreen({
     navigation,
-    onTakePhoto,
-    onChoosePhoto,
-    photoSource = null,
 }) {
     const [errors, setErrors] = useState({});
     const [submitting, setSubmitting] = useState(false);
@@ -66,6 +65,41 @@ export default function CreatePlantScreen({
     const locationInput = useRef(null);
     const notesInput = useRef(null);
     const { scrollRef, focusInput, blurInput, onScroll, ensureInputVisible } = useKeyboardAwareScroll();
+
+    const [photo, setPhoto] = useState(null);
+    const [photoError, setPhotoError] = useState('');
+
+    const selectPhoto = async (source) => {
+        setPhotoError('');
+
+        try {
+            if (source === 'camera') {
+                const permission = await ImagePicker.requestCameraPermissionsAsync();
+
+                if (!permission.granted) {
+                    setPhotoError('Camera permission is needed to take a photo.');
+                    return;
+                }
+            }
+
+            const options = {
+                mediaTypes: ['images'],
+                allowsEditing: true,
+                aspect: [1, 1],
+                quality: 0.7,
+            };
+
+            const result = source === 'camera'
+                ? await ImagePicker.launchCameraAsync(options)
+                : await ImagePicker.launchImageLibraryAsync(options);
+
+            if (!result.canceled) {
+                setPhoto(result.assets[0]);
+            }
+        } catch (err) {
+            setPhotoError('Could not open the photo picker. Please try again.');
+        }
+    }
 
     const clearFieldErrors = (name) => {
         setErrors((previous) => ({
@@ -105,8 +139,11 @@ export default function CreatePlantScreen({
         submittingRef.current = true;
         setSubmitting(true);
 
+        let uploadedPhoto = null;
+        let createdPlant = null;
+
         try {
-            const createdPlant = await createPlant({
+            const plantData = {
                 name,
                 species: values.species.trim(),
                 location: values.location.trim(),
@@ -115,18 +152,46 @@ export default function CreatePlantScreen({
                 lightPreference: values.lightPreference,
                 remindersEnabled: values.remindersEnabled,
                 notes: values.notes.trim(),
-                imagePath: null,
+            };
+
+            if (photo) {
+                uploadedPhoto = await uploadPlantPhoto(photo);
+
+                console.log('Uploaded photo', uploadedPhoto);
+            }
+
+            createdPlant = await createPlant({
+                ...plantData,
+                imagePath: uploadedPhoto?.imageUrl ?? null,
             });
 
-            const warning = await schedulePlantReminder(createdPlant);
-            if (warning) {
-                Alert.alert('Plant saved', warning);
+            try {
+                const warning = await schedulePlantReminder(createdPlant);
+
+                if (warning) {
+                    Alert.alert('Plant saved', warning);
+                }
+            } catch {
+                Alert.alert(
+                    'Plant saved',
+                    'Your plant was saved, but its reminder could not be scheduled.'
+                );
             }
 
             setValues({ ...initialValues });
+            setPhoto(null);
             setErrors({});
+
             navigation.navigate('Plants', { createdPlantId: createdPlant.id });
         } catch (err) {
+            if (uploadedPhoto && !createdPlant) {
+                try {
+                    await deletePlantPhoto(uploadedPhoto.path);
+                } catch (cleanupError) {
+                    console.warn('Could not remove unused photo:', cleanupError);
+                }
+            }
+
             setErrors((previous) => ({
                 ...previous,
                 createError: typeof err?.message === 'string' && err.message
@@ -187,12 +252,11 @@ export default function CreatePlantScreen({
 
                     <View style={styles.section}>
                         <Text style={styles.sectionTitle} accessibilityRole="header">Plant Photo</Text>
-                        <View style={[styles.photoArea, photoSource && styles.photoAreaFilled]}>
-                            {photoSource ? (
+                        <View style={[styles.photoArea, photo && styles.photoAreaFilled]}>
+                            {photo ? (
                                 <Image
-                                    source={photoSource}
+                                    source={{ uri: photo.uri }}
                                     style={styles.photo}
-                                    accessibilityLabel="Selected plant photo"
                                 />
                             ) : (
                                 <>
@@ -210,7 +274,7 @@ export default function CreatePlantScreen({
                         <View style={styles.photoActions}>
                             <Pressable
                                 style={({ pressed }) => [styles.photoButton, pressed && styles.pressed]}
-                                onPress={onTakePhoto}
+                                onPress={() => selectPhoto('camera')}
                                 accessibilityRole="button"
                                 accessibilityLabel="Take a plant photo"
                             >
@@ -219,13 +283,32 @@ export default function CreatePlantScreen({
                             </Pressable>
                             <Pressable
                                 style={({ pressed }) => [styles.photoButton, pressed && styles.pressed]}
-                                onPress={onChoosePhoto}
+                                onPress={() => selectPhoto('gallery')}
                                 accessibilityRole="button"
                                 accessibilityLabel="Choose a plant photo from your gallery"
                             >
                                 <Ionicons name="images-outline" size={20} color={colors.primaryGreen} />
                                 <Text style={styles.photoButtonText}>Gallery</Text>
                             </Pressable>
+
+                            {photoError ? (
+                                <Text style={styles.error} accessibilityRole='alert'>
+                                    {photoError}
+                                </Text>
+                            ) : null}
+
+                            {photo && (
+                                <Pressable
+                                    onPress={() => setPhoto(null)}
+                                    accessibilityRole='button'
+                                    style={({ pressed }) => [
+                                        styles.photoButton,
+                                        pressed && styles.pressed,
+                                    ]}
+                                >
+                                    <Text style={styles.photoButtonText}>Remove photo</Text>
+                                </Pressable>
+                            )}
                         </View>
                     </View>
 
@@ -529,8 +612,11 @@ const styles = StyleSheet.create({
     },
     photo: {
         width: '100%',
+        // width: 160,
+        // height: 160,
         height: '100%',
-        resizeMode: 'cover'
+        resizeMode: 'cover',
+        borderRadius: 16,
     },
     photoIcon: {
         width: 70,

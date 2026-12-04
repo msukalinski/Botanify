@@ -46,8 +46,8 @@ export default function PlantCard({
                     accessibilityRole="button"
                     accessibilityLabel={`Open ${plant.name}`}
                 >
-                    {plant.image ? (
-                        <Image source={plant.image} style={styles.plantImage} accessible={false} />
+                    {plant.imagePath ? (
+                        <Image source={{ uri: plant.imagePath }} style={styles.plantImage} accessible={false} />
                     ) : (
                         <View style={styles.imagePlaceholder} accessible={false}>
                             <Ionicons name="leaf-outline" size={25} color={colors.primaryGreen} />

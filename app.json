@@ -22,7 +22,17 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-notifications"
+      [
+        "expo-notifications"
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Botanify to access photos so you can choose a plant photo.",
+          "cameraPermission": "Allow Botanify to use your camera to take plant photos.",
+          "microphonePermission": false
+        }
+      ]
     ]
   }
 }

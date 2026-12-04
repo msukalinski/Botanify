@@ -56,7 +56,7 @@ export async function getPlantById(plantId) {
     return data;
 }
 
-export async function createPlant(newPlant) {
+export async function createPlant(plantData) {
     const {
         data: { user },
         error: authError
@@ -72,7 +72,7 @@ export async function createPlant(newPlant) {
 
     const { data, error } = await supabase
         .from('plants')
-        .insert({ ...newPlant, ownerId: user.id })
+        .insert({ ...plantData, ownerId: user.id })
         .select()
         .single();
 
