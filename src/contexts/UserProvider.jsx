@@ -41,13 +41,18 @@ export default function UserProvider({ children }) {
         setReminderUser(userId);
 
         const restoreReminders = async () => {
-            await clearPlantReminders();
-
-            if (!userId || !active) {
+            if (!userId) {
+                await clearPlantReminders();
                 return;
             }
 
             const plants = await getPlants();
+
+            if (!active) {
+                return;
+            }
+
+            await clearPlantReminders();
 
             for (const plant of plants) {
                 if (!active) {

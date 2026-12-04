@@ -104,7 +104,7 @@ export default function ProfileScreen({
         try {
             await logout();
         } catch (err) {
-            setError(err?.message || 'Could not log out. Please try again.');
+            setLogoutError(err?.message || 'Could not log out. Please try again.');
         } finally {
             setLoggingOut(false);
         }

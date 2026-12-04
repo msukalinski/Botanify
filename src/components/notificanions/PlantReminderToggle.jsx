@@ -30,6 +30,7 @@ export default function PlantReminderToggle({
             return;
         }
 
+        pending.current = true;
         setBusy(true);
         setError('');
         setPermissionDenied(false);
@@ -37,7 +38,7 @@ export default function PlantReminderToggle({
 
         try {
             if (enabled && notificationsSupported) {
-                const allowed = requestNotificationPermission();
+                const allowed = await requestNotificationPermission();
 
                 if (!mounted.current) {
                     return;

@@ -2,12 +2,41 @@ import Ionicons from "@react-native-vector-icons/ionicons";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { colors } from "../../theme";
 
+const statusStyles = {
+    unknown: {
+        label: 'Status unknown',
+        icon: 'help-circle-outline',
+        color: colors.secondaryText,
+        backgroundColor: colors.lightGreenBackground,
+    },
+    water: {
+        label: 'Needs water',
+        icon: 'water',
+        color: colors.waterText,
+        backgroundColor: colors.waterBackground,
+    },
+    healthy: {
+        label: 'Doing great',
+        icon: 'leaf',
+        color: colors.healthyText,
+        backgroundColor: colors.healthyBackground,
+    },
+    light: {
+        label: 'Indirect light',
+        icon: 'sunny',
+        color: colors.lightText,
+        backgroundColor: colors.lightBackground,
+    },
+};
+
 export default function PlantCard({
     plant,
     width,
     onPress,
     onMenuPress
 }) {
+    const status = statusStyles[plant.status] ?? statusStyles.unknown;
+
     return (
         <View style={[styles.plantCard, { width }]}>
             <View style={styles.plantImageContainer}>
@@ -40,14 +69,14 @@ export default function PlantCard({
                 style={({ pressed }) => [styles.plantInfo, pressed && styles.pressed]}
                 onPress={onPress}
                 accessibilityRole="button"
-                accessibilityLabel={`${plant.name}, ${plant.status}, ${plant.wateringInfo}`}
+                accessibilityLabel={`${plant.name}, ${status.icon}, ${plant.wateringInfo}`}
             >
                 <Text style={styles.plantName}>{plant.name}</Text>
-                <View style={[styles.statusBadge, { backgroundColor: plant.statusBackground }]}>
-                    <Ionicons name={plant.statusIcon} size={12} color={plant.statusColor} />
-                    <Text style={[styles.statusText, { color: plant.statusColor }]}>{plant.status}</Text>
+                <View style={[styles.statusBadge, { backgroundColor: status.backgroundColor }]}>
+                    <Ionicons name={status.icon} size={12} color={status.color} />
+                    <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
                 </View>
-                <Text style={styles.wateringInfo}>{plant.wateringInfo}</Text>
+                <Text style={styles.wateringInfo} numberOfLines={2}>{plant.wateringInfo}</Text>
             </Pressable>
         </View>
     );
