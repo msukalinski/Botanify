@@ -1,7 +1,7 @@
+import { useCallback, useState } from 'react';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import {
     ActivityIndicator,
-    Image,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -9,58 +9,96 @@ import {
     View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 
+import useUser from '../hooks/useUser';
+import useCurrentDate from '../hooks/useCurrentDate';
+
+import { getPlants } from '../services/plantService';
+import { logout } from '../services/userService';
+
+import { toCatalogPlant } from '../utils/toCatalogPlant';
 import StatCard from '../components/profile/StatCard';
 import InfoRow from '../components/profile/InfoRow';
 import MenuRow from '../components/profile/MenuRow';
-
-import { logout } from '../services/userService';
+import LoadingIndicator from '../components/loading-indicator/LoadingIndicator';
+import ErrorMessage from '../components/error-message/ErrorMessage';
 
 import { colors } from '../theme';
 
-const sampleProfile = {
-    displayName: 'Alex Green',
-    username: 'alexgrows',
-    email: 'alex@example.com',
-    memberSinceLabel: 'November 2026',
-    avatar: null,
-};
-
-const sampleStats = {
-    plantCount: 6,
-    reminderCount: 5,
-    dueTodayCount: 2,
-};
-
 export default function ProfileScreen({
     navigation,
-    profile = sampleProfile,
-    stats = sampleStats,
-    onEditProfile,
 }) {
+    const { user } = useUser();
+    const userId = user?.id;
+    const { today } = useCurrentDate();
+
+    const [plantData, setPlantData] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [loadingError, setLoadingError] = useState('');
+    const [reloadKey, setReloadKey] = useState(0);
     const [loggingOut, setLoggingOut] = useState(false);
-    const [error, setError] = useState('');
+    const [logoutError, setLogoutError] = useState('');
 
-    const username = profile.username?.trim();
-    const displayName = profile.displayName?.trim() || username || 'Plant lover';
-    const initials = displayName
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((part) => part.charAt(0))
-        .join('')
-        .toUpperCase();
+    const email = user?.email ?? '';
+    const username = user?.user_metadata?.username?.trim() ?? '';
+    const displayName = username || 'Plant lover';
+    const initials = displayName.slice(0, 2).toUpperCase();
+    const joinedDate = user?.created_at ? new Date(user.created_at) : null;
+    const memberSince = joinedDate && Number.isFinite(joinedDate.getTime())
+        ? joinedDate.toLocaleDateString('en-GB', {
+            month: 'long',
+            year: 'numeric'
+        })
+        : 'Not available';
 
-    const plantCount = stats.plantCount ?? 0;
-    const reminderCount = stats.reminderCount ?? 0;
-    const dueTodayCount = stats.dueTodayCount ?? 0;
+    useFocusEffect(useCallback(() => {
+        if (!userId) {
+            return;
+        }
+
+        let active = true;
+
+        const loadPlants = async () => {
+            setLoading(true);
+            setLoadingError('');
+
+            try {
+                const data = await getPlants();
+
+                if (active) {
+                    setPlantData(data);
+                }
+            } catch (err) {
+                if (active) {
+                    setPlantData([]);
+                    setLoadingError(err?.message || 'Could not load your statistics. Please try again.');
+                }
+            } finally {
+                if (active) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        loadPlants();
+
+        return () => {
+            active = false;
+        }
+    }, [userId, reloadKey]));
+
+    const plants = plantData.map((plant) => toCatalogPlant(plant, today));
+    const plantCount = plants.length;
+    const reminderCount = plants.filter((plant) => plant.remindersEnabled).length;
+    const dueTodayCount = plants.filter((plant) => plant.daysUntilWatering === 0).length;
 
     const logoutHandler = async () => {
         if (loggingOut) {
             return;
         }
 
-        setError('');
+        setLogoutError('');
         setLoggingOut(true);
 
         try {
@@ -70,7 +108,10 @@ export default function ProfileScreen({
         } finally {
             setLoggingOut(false);
         }
+    };
 
+    if (!user) {
+        return null;
     }
 
     return (
@@ -94,19 +135,11 @@ export default function ProfileScreen({
 
                 <View style={styles.profileCard}>
                     <View style={styles.avatarContainer}>
-                        {profile.avatar ? (
-                            <Image
-                                source={profile.avatar}
-                                style={styles.avatarImage}
-                                accessibilityLabel={'Profile photo of ' + displayName}
-                            />
-                        ) : (
-                            <View style={styles.avatar} accessible={false}>
-                                <Text style={styles.avatarInitials} maxFontSizeMultiplier={1.3}>
-                                    {initials}
-                                </Text>
-                            </View>
-                        )}
+                        <View style={styles.avatar} accessible={false}>
+                            <Text style={styles.avatarInitials} maxFontSizeMultiplier={1.3}>
+                                {initials}
+                            </Text>
+                        </View>
                         <View style={styles.avatarBadge} accessible={false}>
                             <Ionicons name="leaf" size={18} color={colors.primaryGreen} />
                         </View>
@@ -120,43 +153,43 @@ export default function ProfileScreen({
                             <Text style={styles.memberBadgeText}>Plant parent</Text>
                         </View>
                     </View>
-
-                    <Pressable
-                        style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}
-                        onPress={() => onEditProfile?.()}
-                        accessibilityRole="button"
-                        accessibilityLabel="Edit profile"
-                    >
-                        <Ionicons name="create-outline" size={19} color="#FFFFFF" />
-                        <Text style={styles.editButtonText}>Edit profile</Text>
-                    </Pressable>
                 </View>
 
                 <View style={styles.section}>
                     <Text style={styles.sectionTitle} accessibilityRole="header">Your green world</Text>
-                    <View style={styles.statsRow}>
-                        <StatCard
-                            icon="leaf-outline"
-                            value={plantCount}
-                            label="Plants"
-                            iconColor={colors.primaryGreen}
-                            iconBackground="#E5EEDB"
+                    {loading ? (
+                        <LoadingIndicator message='Loading your statistics...' />
+                    ) : loadingError ? (
+                        <ErrorMessage
+                            title='Could not load statistics'
+                            message={loadingError}
+                            onRetry={() => setReloadKey((previous) => previous + 1)}
                         />
-                        <StatCard
-                            icon="notifications-outline"
-                            value={reminderCount}
-                            label="Reminders"
-                            iconColor="#B78018"
-                            iconBackground="#FFF0CF"
-                        />
-                        <StatCard
-                            icon="water-outline"
-                            value={dueTodayCount}
-                            label="Due today"
-                            iconColor="#168C96"
-                            iconBackground="#D8EEEB"
-                        />
-                    </View>
+                    ) : (
+                        <View style={styles.statsRow}>
+                            <StatCard
+                                icon="leaf-outline"
+                                value={plantCount}
+                                label="Plants"
+                                iconColor={colors.primaryGreen}
+                                iconBackground="#E5EEDB"
+                            />
+                            <StatCard
+                                icon="notifications-outline"
+                                value={reminderCount}
+                                label="Reminders"
+                                iconColor="#B78018"
+                                iconBackground="#FFF0CF"
+                            />
+                            <StatCard
+                                icon="water-outline"
+                                value={dueTodayCount}
+                                label="Due today"
+                                iconColor="#168C96"
+                                iconBackground="#D8EEEB"
+                            />
+                        </View>
+                    )}
                 </View>
 
                 <View style={styles.section}>
@@ -170,12 +203,12 @@ export default function ProfileScreen({
                         <InfoRow
                             icon="mail-outline"
                             label="Email address"
-                            value={profile.email.trim() || 'Not added'}
+                            value={email || 'Not added'}
                         />
                         <InfoRow
                             icon="calendar-outline"
                             label="Member since"
-                            value={profile.memberSinceLabel ?? 'Not available'}
+                            value={memberSince}
                             last
                         />
                     </View>
@@ -187,7 +220,11 @@ export default function ProfileScreen({
                         <MenuRow
                             icon="leaf-outline"
                             title="My plants"
-                            subtitle={plantCount + (plantCount === 1 ? ' plant in your collection' : ' plants in your collection')}
+                            subtitle={loading
+                                ? 'Loading your collection'
+                                : loadingError
+                                    ? 'Open your plant collection'
+                                    : `${plantCount} ${plantCount === 1 ? 'plant' : 'plants'} in your collection`}
                             onPress={() => navigation.navigate('Plants')}
                         />
                         <MenuRow
@@ -202,7 +239,7 @@ export default function ProfileScreen({
 
                 <Pressable
                     style={({ pressed }) => [styles.logoutButton, pressed && styles.pressed]}
-                    onPress={() => logoutHandler()}
+                    onPress={logoutHandler}
                     disabled={loggingOut}
                     accessibilityRole="button"
                     accessibilityLabel={loggingOut ? 'Logging out' : 'Log out'}
@@ -221,9 +258,9 @@ export default function ProfileScreen({
                     </Text>
                 </Pressable>
 
-                {error ? (
+                {logoutError ? (
                     <Text style={styles.error} accessibilityRole='alert'>
-                        {error}
+                        {logoutError}
                     </Text>
                 ) : null}
 
