@@ -33,7 +33,6 @@ async function prepareAndroidChannel() {
         await getNotifications().setNotificationChannelAsync(CHANNEL, {
             name: 'Watering reminders',
             importance: getNotifications().AndroidImportance.DEFAULT,
-            sound: 'default',
         });
     }
 }
@@ -123,7 +122,7 @@ export async function schedulePlantReminder(plant) {
             content: {
                 title: `${plant.name} needs water`,
                 body: 'Check your plant and water it if needed.',
-                sound: 'default',
+                sound: true,
                 data: { app: 'botanify', ownerId: plant.ownerId, plantId: plant.id },
             },
             trigger: { type: sdk.SchedulableTriggerInputTypes.DATE, date, channelId: CHANNEL }

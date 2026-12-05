@@ -1,6 +1,6 @@
 import { getLastWatered } from "./getLastWatered";
 
-export const REMINDER_HOUR = 9;
+export const REMINDER_HOUR = '09:00';
 
 export function getReminderDate(plant, now = new Date()) {
     const lastWatered = plant.lastWateredAt;
@@ -20,10 +20,12 @@ export function getReminderDate(plant, now = new Date()) {
 
     due.setUTCDate(due.getUTCDate() + frequency);
 
-    let date = new Date(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate(), REMINDER_HOUR);
+    const [hour, minute] = REMINDER_HOUR.split(':').map(Number);
+
+    let date = new Date(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate(), hour, minute);
 
     if (date <= now) {
-        date = new Date(now.getFullYear(), now.getMonth(), now.getDate(), REMINDER_HOUR);
+        date = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute);
 
         if (date <= now) {
             date.setDate(date.getDate() + 1);
