@@ -352,9 +352,9 @@ export default function DetailsScreen({
                 showsVerticalScrollIndicator={false}
             >
                 <View style={styles.photoContainer}>
-                    {plant.image ? (
+                    {plant.imagePath ? (
                         <Image
-                            source={plant.image}
+                            source={{uri: plant.imagePath}}
                             style={styles.photo}
                             accessibilityLabel={`Photo of ${plant.name}`}
                         />

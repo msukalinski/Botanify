@@ -1,4 +1,11 @@
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+    ActivityIndicator,
+    Image,
+    Pressable,
+    StyleSheet,
+    Text,
+    View
+} from 'react-native';
 import Ionicons from '@react-native-vector-icons/ionicons';
 
 import { colors } from '../../theme';
@@ -52,8 +59,8 @@ export default function ReminderCard({
                 accessibilityHint={highlighted ? 'Selected from plant details.' : undefined}
                 accessibilityState={{ disabled }}
             >
-                {reminder.image ? (
-                    <Image source={reminder.image} style={styles.plantImage} accessible={false} />
+                {reminder.imagePath ? (
+                    <Image source={{uri: reminder.imagePath}} style={styles.plantImage} accessible={false} />
                 ) : (
                     <View style={[styles.plantImage, styles.imagePlaceholder]} accessible={false}>
                         <Ionicons name="leaf-outline" size={29} color={colors.primaryGreen} />

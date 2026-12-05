@@ -4,17 +4,20 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 
+import { getPlants, updateWaterDate } from '../services/plantService';
+import { schedulePlantReminder } from '../services/notificationService';
+
+import useCurrentDate from '../hooks/useCurrentDate';
+
+import { toCatalogPlant } from '../utils/toCatalogPlant';
+import { getLastWatered } from '../utils/getLastWatered';
+import { confirmAction } from '../utils/confirmAction';
+
 import SectionHeading from '../components/reminders/SectionHeading';
 import ReminderCard from '../components/reminders/ReminderCard';
 import EmptyState from '../components/reminders/ReminderEmptyState';
 import LoadingIndicator from '../components/loading-indicator/LoadingIndicator';
 import ErrorMessage from '../components/error-message/ErrorMessage';
-import useCurrentDate from '../hooks/useCurrentDate';
-import { getPlants, updateWaterDate } from '../services/plantService';
-import { schedulePlantReminder } from '../services/notificationService';
-import { toCatalogPlant } from '../utils/toCatalogPlant';
-import { getLastWatered } from '../utils/getLastWatered';
-import { confirmAction } from '../utils/confirmAction';
 
 import { colors } from '../theme';
 
