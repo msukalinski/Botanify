@@ -25,7 +25,7 @@ export async function uploadPlantPhoto(photo) {
         throw new Error('Please sign in to upload a photo.');
     }
 
-    const file = new File(photo.uri);
+    const file = photo.file ?? new File(photo.uri);
     const contentType = photo.mimeType || file.type;
     const extension = extensions[contentType];
 
@@ -43,7 +43,6 @@ export async function uploadPlantPhoto(photo) {
 
     const suffix = Math.random().toString(36).slice(2);
     const path = `${user.id}/${Date.now()}-${suffix}.${extension}`;
-
     const fileData = await file.arrayBuffer();
 
     const { error } = await supabase.storage
@@ -74,5 +73,24 @@ export async function deletePlantPhoto(path) {
 
     if (error) {
         throw error;
+    }
+}
+
+export async function deletePlantPhotoByUrl(imageUrl) {
+    if (!imageUrl) {
+        return;
+    }
+
+    const { data } = supabase.storage.from(BUCKET).getPublicUrl('');
+    const prefix = `${data.publicUrl.replace(/\/$/, '')}/`;
+
+    if (!imageUrl.startsWith(prefix)) {
+        return;
+    }
+
+    const path = decodeURIComponent(imageUrl.slice(prefix.length).split('?')[0]);
+
+    if (path) {
+        await deletePlantPhoto(path);
     }
 }

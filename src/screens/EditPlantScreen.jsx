@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Ionicons from '@react-native-vector-icons/ionicons';
+import * as ImagePicker from 'expo-image-picker';
 import {
     ActivityIndicator,
     Alert,
@@ -10,7 +11,6 @@ import {
     Pressable,
     ScrollView,
     StyleSheet,
-    Switch,
     Text,
     View,
 } from 'react-native';
@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 
 import { editPlant, getPlantById } from '../services/plantService';
+import { uploadPlantPhoto, deletePlantPhoto, deletePlantPhotoByUrl } from '../services/photoService';
 import { schedulePlantReminder } from '../services/notificationService';
 
 import useForm from '../hooks/useForm';
@@ -61,12 +62,16 @@ const initialValues = {
 export default function EditPlantScreen({
     route,
     navigation,
-    onTakePhoto,
-    onChoosePhoto,
-    photoSource = null,
 }) {
     const { plantId } = route.params;
     const [plantData, setPlantData] = useState(null);
+    const [photo, setPhoto] = useState(null);
+    const [photoRemoved, setPhotoRemoved] = useState(false);
+    const [photoError, setPhotoError] = useState('');
+    const [pickingPhoto, setPickingPhoto] = useState(false);
+    const pickingPhotoRef = useRef(false);
+
+    const previewUri = photo?.uri ?? (photoRemoved ? null : plantData?.imagePath);
 
     const [nameError, setNameError] = useState('');
     const [loading, setLoading] = useState(true);
@@ -113,9 +118,65 @@ export default function EditPlantScreen({
         }
     }, []);
 
+    const selectPhoto = async (source) => {
+        if (submittingRef.current || pickingPhotoRef.current) {
+            return;
+        }
+
+        pickingPhotoRef.current = true;
+        setPickingPhoto(true);
+        setPhotoError('');
+
+        try {
+            if (source === 'camera') {
+                const permission = await ImagePicker.requestCameraPermissionsAsync();
+
+                if (!permission.granted) {
+                    if (mounted.current) {
+                        setPhotoError('Allow camera access in your phone settings to take a photo.');
+                    }
+                    return;
+                }
+            }
+
+            const options = {
+                mediaTypes: ['images'],
+                allowsEditing: true,
+                aspect: [1, 1],
+                quality: 0.7,
+            }
+
+            const result = source === 'camera'
+                ? await ImagePicker.launchCameraAsync(options)
+                : await ImagePicker.launchImageLibraryAsync(options);
+
+            if (!result.canceled && mounted.current) {
+                setPhoto(result.assets[0]);
+                setPhotoRemoved(false);
+                setSubmitError('');
+            }
+        } catch {
+            if (mounted.current) {
+                setPhotoError('Could not open the photo picker. Please try again.');
+            }
+        } finally {
+            pickingPhotoRef.current = false;
+            if (mounted.current) {
+                setPickingPhoto(false);
+            }
+        }
+    }
+
+    const removePhoto = () => {
+        setPhoto(null);
+        setPhotoRemoved(true);
+        setPhotoError('');
+        setSubmitError('');
+    }
+
     const editPlantHandler = async (values) => {
 
-        if (loading || !plantData || submittingRef.current || reminderBusy) {
+        if (loading || !plantData || submittingRef.current || reminderBusy || pickingPhotoRef.current) {
             return;
         }
 
@@ -135,8 +196,11 @@ export default function EditPlantScreen({
         submittingRef.current = true;
         setSubmitting(true);
 
+        let uploadedPhoto = null;
+        let editedPlant = null;
+
         try {
-            const editedPlant = await editPlant(plantId, {
+            const changes = {
                 name,
                 species: values.species.trim(),
                 location: values.location.trim(),
@@ -147,23 +211,62 @@ export default function EditPlantScreen({
                 lightPreference: values.lightPreference,
                 remindersEnabled: values.remindersEnabled,
                 notes: values.notes.trim(),
-            });
+                imagePath: photoRemoved ? null : (plantData.imagePath ?? null),
+            };
 
-            const warning = await schedulePlantReminder(editedPlant);
+            if (photo) {
+                uploadedPhoto = await uploadPlantPhoto(photo);
+                changes.imagePath = uploadedPhoto.imageUrl;
+            }
 
-            if (warning && mounted.current) {
-                Alert.alert('Plant saved', warning);
+            const editedPlant = await editPlant(plantId, changes);
+
+            if (mounted.current) {
+                setPlantData(editedPlant);
+                setPhoto(null);
+                setPhotoRemoved(false);
+            }
+
+            if (plantData.imagePath && plantData.imagePath !== editedPlant.imagePath) {
+                try {
+                    await deletePlantPhotoByUrl(plantData.imagePath);
+                } catch (cleanupError) {
+                    console.warn('Could not remove the previous plant photo:', cleanupError);
+                }
+            }
+
+            try {
+                const warning = await schedulePlantReminder(editedPlant);
+
+                if (warning && mounted.current) {
+                    Alert.alert('Plant saved', warning);
+                }
+            } catch {
+                if (mounted.current) {
+                    Alert.alert('Plant saved', 'Your changes were saved, but the reminder could not be scheduled.');
+                }
             }
 
             if (mounted.current) {
                 navigation.goBack();
             }
         } catch (err) {
-            console.error('Saving failed:', err);
+            if (uploadedPhoto && !editedPlant) {
+                try {
+                    const savedPlant = await getPlantById(plantId);
+
+                    if (!savedPlant || savedPlant.imagePath !== uploadedPhoto.imageUrl) {
+                        await deletePlantPhoto(uploadedPhoto.path);
+                    }
+                } catch (cleanupError) {
+                    console.warn('Could not check or remove the unused photo:', cleanupError);
+                }
+            }
+
             if (mounted.current) {
                 setSubmitError(typeof err?.message === 'string' && err.message
                     ? err.message
-                    : 'Could not save the changes. Please try again.',
+                    : 'Could not save the changes. Please try again.'
                 );
             }
         } finally {
@@ -192,6 +295,11 @@ export default function EditPlantScreen({
 
                 if (active) {
                     setPlantData(data);
+                    setPhoto(null);
+                    setPhotoRemoved(false);
+                    setPhotoError('');
+                    setNameError('');
+                    setSubmitError('');
 
                     if (data) {
                         const mappedPlant = toCatalogPlant(data, getLastWatered(0));
@@ -292,10 +400,10 @@ export default function EditPlantScreen({
 
                     <View style={styles.section}>
                         <Text style={styles.sectionTitle} accessibilityRole="header">Plant Photo</Text>
-                        <View style={[styles.photoArea, photoSource && styles.photoAreaFilled]}>
-                            {photoSource ? (
+                        <View style={[styles.photoArea, previewUri && styles.photoAreaFilled]}>
+                            {previewUri ? (
                                 <Image
-                                    source={photoSource}
+                                    source={{ uri: previewUri }}
                                     style={styles.photo}
                                     accessibilityLabel={`Photo of ${values.name.trim() || 'your plant'}`}
                                 />
@@ -315,7 +423,8 @@ export default function EditPlantScreen({
                         <View style={styles.photoActions}>
                             <Pressable
                                 style={({ pressed }) => [styles.photoButton, pressed && styles.pressed]}
-                                onPress={onTakePhoto}
+                                onPress={() => selectPhoto('camera')}
+                                disabled={submitting || pickingPhoto}
                                 accessibilityRole="button"
                                 accessibilityLabel="Take a plant photo"
                             >
@@ -324,7 +433,8 @@ export default function EditPlantScreen({
                             </Pressable>
                             <Pressable
                                 style={({ pressed }) => [styles.photoButton, pressed && styles.pressed]}
-                                onPress={onChoosePhoto}
+                                onPress={() => selectPhoto('gallery')}
+                                disabled={submitting || pickingPhoto}
                                 accessibilityRole="button"
                                 accessibilityLabel="Choose a plant photo from your gallery"
                             >
@@ -332,6 +442,20 @@ export default function EditPlantScreen({
                                 <Text style={styles.photoButtonText}>Gallery</Text>
                             </Pressable>
                         </View>
+                        {previewUri ? (
+                            <Pressable
+                                style={({ pressed }) => [styles.removePhotoButton, pressed && styles.pressed]}
+                                onPress={removePhoto}
+                                disabled={submitting || pickingPhoto}
+                                accessibilityRole="button"
+                                accessibilityLabel="Remove plant photo"
+                            >
+                                <Text style={styles.photoButtonText}>Remove photo</Text>
+                            </Pressable>
+                        ) : null}
+                        {photoError ? (
+                            <Text style={styles.errorText} accessibilityRole='alert'>{photoError}</Text>
+                        ) : null}
                     </View>
 
                     <View style={styles.section}>
@@ -492,7 +616,7 @@ export default function EditPlantScreen({
                     <Pressable
                         style={({ pressed }) => [styles.submitButton, (submitting || reminderBusy) && styles.disabled, pressed && !submitting && !reminderBusy && styles.pressed]}
                         onPress={formAction}
-                        disabled={submitting || reminderBusy}
+                        disabled={submitting || reminderBusy || pickingPhoto}
                         accessibilityRole="button"
                         accessibilityLabel={submitting
                             ? 'Saving plant changes'
@@ -500,7 +624,7 @@ export default function EditPlantScreen({
                                 ? 'Updating reminder preference'
                                 : "Save plant changes"
                         }
-                        accessibilityState={{ disabled: submitting || reminderBusy, busy: submitting || reminderBusy }}
+                        accessibilityState={{ disabled: submitting || reminderBusy || pickingPhoto, busy: submitting || reminderBusy || pickingPhoto }}
                     >
                         {submitting ? (
                             <ActivityIndicator size="small" color="#FFFFFF" />
@@ -517,7 +641,7 @@ export default function EditPlantScreen({
                         </Text>
                     </Pressable>
                     {submitError ? (
-                        <Text accessibilityRole='alert'>
+                        <Text style={styles.errorText} accessibilityRole='alert'>
                             {submitError}
                         </Text>
                     ) : null}
@@ -525,6 +649,7 @@ export default function EditPlantScreen({
                     <Pressable
                         style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
                         onPress={() => navigation.goBack()}
+                        disabled={submitting || pickingPhoto}
                         accessibilityRole="button"
                         accessibilityLabel="Cancel editing plant"
                     >
@@ -640,7 +765,11 @@ const styles = StyleSheet.create({
         borderStyle: 'solid',
         aspectRatio: 1.7,
     },
-    photo: { width: '100%', height: '100%', resizeMode: 'cover' },
+    photo: {
+        width: '100%',
+        height: '100%',
+        resizeMode: 'cover'
+    },
     photoIcon: {
         width: 70,
         height: 70,
@@ -693,6 +822,16 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: colors.border,
         backgroundColor: colors.cardBackground,
+    },
+    removePhotoButton: {
+        minHeight: 44,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    errorText: {
+        color: '#A63D32',
+        fontSize: 13,
+        lineHeight: 19,
     },
     photoButtonText: {
         flexShrink: 1,
@@ -801,32 +940,6 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         flexWrap: 'wrap',
         gap: 8
-    },
-    reminderCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        padding: 14,
-        borderRadius: 20,
-        backgroundColor: '#EAF0E2',
-    },
-    reminderIcon: {
-        width: 39,
-        height: 39,
-        borderRadius: 14,
-        backgroundColor: '#DCE8CE',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    reminderCopy: {
-        flex: 1,
-        gap: 3
-    },
-    reminderTitle: {
-        fontSize: 14,
-        lineHeight: 20,
-        fontWeight: '700',
-        color: colors.mainText
     },
     submitButton: {
         minHeight: 55,
