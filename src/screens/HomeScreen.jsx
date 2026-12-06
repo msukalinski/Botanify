@@ -1,7 +1,6 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
-    Image,
-    Pressable,
+    RefreshControl,
     ScrollView,
     StyleSheet,
     Text,
@@ -36,44 +35,71 @@ export default function HomeScreen({
     const contentWidth = Math.min(width - insets.left - insets.right, 560) - 36;
     const plantCardWidth = Math.max(108 * fontScale, (contentWidth - 18) / 3);
 
-    const { today } = useCurrentDate();
+    const { today, refreshToday } = useCurrentDate();
     const [plantData, setPlantData] = useState([]);
     const [loading, setLoading] = useState(true);
     const [loadingError, setLoadingError] = useState('');
-    const [reloadKey, setReloadKey] = useState(0);
+    const [refreshing, setRefreshing] = useState(false);
+    const [refreshError, setRefreshError] = useState('');
+    const focused = useRef(false);
+    const requestId = useRef(0);
+    const requestPending = useRef(false);
 
-    useFocusEffect(useCallback(() => {
-        let active = true;
-
-        const loadPlants = async () => {
-            setLoading(true);
-            setLoadingError('');
-
-            try {
-                const data = await getPlants();
-
-                if (active) {
-                    setPlantData(data);
-                }
-            } catch (err) {
-                if (active) {
-                    setLoadingError(err?.message || 'Could not load your plants.');
-                }
-            } finally {
-                if (active) {
-                    setLoading(false);
-                }
-            }
+    const loadPlants = useCallback(async (isRefresh = false) => {
+        if (!focused.current || requestPending.current) {
+            return;
         }
 
+        requestPending.current = true;
+        const currentRequest = ++requestId.current;
+        const isCurrent = () => focused.current && requestId.current === currentRequest;
+
+        setRefreshError('');
+        if (isRefresh) {
+            setRefreshing(true);
+        } else {
+            setLoading(true);
+            setLoadingError('');
+            setRefreshing(false);
+        }
+
+        try {
+            const data = await getPlants();
+
+            if (isCurrent()) {
+                setPlantData(data);
+                refreshToday();
+            }
+        } catch (err) {
+            if (isCurrent()) {
+                const message = err?.message || 'Could not load your plants. Please try again.';
+                if (isRefresh) {
+                    setRefreshError(message);
+                } else {
+                    setLoadingError(message);
+                }
+            }
+        } finally {
+            if (isCurrent()) {
+                requestPending.current = false;
+                setLoading(false);
+                setRefreshing(false);
+            }
+        }
+    }, [refreshToday]);
+
+    useFocusEffect(useCallback(() => {
+        focused.current = true;
         loadPlants();
 
         return () => {
-            active = false;
-        }
-    }, [reloadKey]));
+            focused.current = false;
+            requestId.current += 1;
+            requestPending.current = false;
+        };
+    }, [loadPlants]));
 
-    const plants = useMemo(() => plantData
+    const plants = useMemo(() => [...plantData]
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .map((plant) => {
             return toCatalogPlant(plant, today);
@@ -92,7 +118,7 @@ export default function HomeScreen({
         return (
             <ErrorMessage
                 message={loadingError}
-                onRetry={() => setReloadKey((previous) => previous + 1)}
+                onRetry={() => loadPlants()}
                 fullScreen
             />
         )
@@ -103,9 +129,23 @@ export default function HomeScreen({
             <ScrollView
                 style={styles.scroll}
                 contentContainerStyle={styles.scrollContent}
+                alwaysBounceVertical
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={() => loadPlants(true)}
+                        enabled={!loading}
+                        colors={[colors.primaryGreen]}
+                        tintColor={colors.primaryGreen}
+                    />
+                }
             >
 
                 <HomeHeader />
+
+                {refreshError ? (
+                    <Text style={styles.refreshError} accessibilityRole="alert">{refreshError}</Text>
+                ) : null}
 
                 {plants.length === 0 ? (
                     <EmptyState
@@ -149,7 +189,6 @@ export default function HomeScreen({
                                         onPress={() => navigation.navigate('PlantDetails', {
                                             plantId: plant.id
                                         })}
-                                    // onMenuPress={}
                                     />
                                 ))}
                             </ScrollView>
@@ -209,6 +248,7 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     scrollContent: {
+        flexGrow: 1,
         width: '100%',
         maxWidth: 560,
         alignSelf: 'center',
@@ -216,6 +256,11 @@ const styles = StyleSheet.create({
         paddingTop: 18,
         paddingBottom: 28,
         gap: 24,
+    },
+    refreshError: {
+        color: '#A63D32',
+        fontSize: 13,
+        lineHeight: 19,
     },
     searchBar: {
         flexDirection: 'row',

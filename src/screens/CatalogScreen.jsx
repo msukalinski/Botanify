@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import {
     FlatList,
     Keyboard,
     Pressable,
+    RefreshControl,
     StyleSheet,
     Text,
     TextInput,
@@ -36,14 +37,18 @@ export default function CatalogScreen({
     const cardWidth = (containerWidth - 36 - 12) / 2;
 
     const [plantData, setPlants] = useState([]);
-    const { today } = useCurrentDate();
+    const { today, refreshToday } = useCurrentDate();
     const plants = useMemo(
         () => plantData.map((plant) => toCatalogPlant(plant, today)),
         [plantData, today],
     );
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
-    const [reloadKey, setReloadKey] = useState(0);
+    const [refreshing, setRefreshing] = useState(false);
+    const [refreshError, setRefreshError] = useState('');
+    const focused = useRef(false);
+    const requestId = useRef(0);
+    const requestPending = useRef(false);
     const [search, setSearch] = useState('');
     const [filter, setFilter] = useState('all');
 
@@ -56,39 +61,63 @@ export default function CatalogScreen({
         }
     }, [createdPlantId]);
 
-    useFocusEffect(useCallback(() => {
-        let active = true;
+    const loadPlants = useCallback(async (isRefresh = false) => {
+        if (!focused.current || requestPending.current) {
+            return;
+        }
 
-        const loadPlants = async () => {
+        requestPending.current = true;
+        const currentRequest = ++requestId.current;
+        const isCurrent = () => focused.current && requestId.current === currentRequest;
+
+        setRefreshError('');
+        if (isRefresh) {
+            setRefreshing(true);
+        } else {
             setLoading(true);
             setLoadError('');
+            setRefreshing(false);
+        }
 
-            try {
-                const data = await getPlants();
+        try {
+            const data = await getPlants();
 
-                if (active) {
-                    setPlants(data);
-                }
-            } catch (err) {
-                if (active) {
+            if (isCurrent()) {
+                setPlants(data);
+                refreshToday();
+            }
+        } catch (err) {
+            if (isCurrent()) {
+                const message = typeof err?.message === 'string' && err.message
+                    ? err.message
+                    : 'Could not load your plants. Please try again.';
+
+                if (isRefresh) {
+                    setRefreshError(message);
+                } else {
                     setPlants([]);
-                    setLoadError(typeof err?.message === 'string' && err.message
-                        ? err.message
-                        : 'Could not load your plants. Please try again.');
-                }
-            } finally {
-                if (active) {
-                    setLoading(false);
+                    setLoadError(message);
                 }
             }
-        };
+        } finally {
+            if (isCurrent()) {
+                requestPending.current = false;
+                setLoading(false);
+                setRefreshing(false);
+            }
+        }
+    }, [refreshToday]);
 
+    useFocusEffect(useCallback(() => {
+        focused.current = true;
         loadPlants();
 
         return () => {
-            active = false;
+            focused.current = false;
+            requestId.current += 1;
+            requestPending.current = false;
         };
-    }, [reloadKey]));
+    }, [loadPlants]));
 
 
     const query = search.trim().toLowerCase();
@@ -179,10 +208,23 @@ export default function CatalogScreen({
                         {visiblePlants.length} {visiblePlants.length === 1 ? 'plant' : 'plants'}
                     </Text>
                 </View>
+                {refreshError ? (
+                    <Text style={styles.refreshError} accessibilityRole="alert">{refreshError}</Text>
+                ) : null}
             </View>
 
             <FlatList
                 style={styles.list}
+                alwaysBounceVertical
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={() => loadPlants(true)}
+                        enabled={!loading}
+                        colors={[colors.primaryGreen]}
+                        tintColor={colors.primaryGreen}
+                    />
+                }
                 data={loading || loadError ? [] : visiblePlants}
                 numColumns={2}
                 keyExtractor={(plant) => plant.id}
@@ -205,7 +247,7 @@ export default function CatalogScreen({
                     <ErrorMessage
                         title='Could not load your plants'
                         message={loadError}
-                        onRetry={() => setReloadKey((previous) => previous + 1)}
+                        onRetry={() => loadPlants()}
                     />
                 ) : (
                     <View style={styles.emptyState}>
@@ -351,6 +393,11 @@ const styles = StyleSheet.create({
         width: '100%',
         maxWidth: 560,
         alignSelf: 'center',
+    },
+    refreshError: {
+        color: '#A63D32',
+        fontSize: 13,
+        lineHeight: 19,
     },
     listContent: {
         paddingHorizontal: 18,

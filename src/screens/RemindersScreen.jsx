@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Ionicons from '@react-native-vector-icons/ionicons';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 
@@ -39,6 +39,8 @@ export default function RemindersScreen({
     const [plants, setPlants] = useState([]);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
+    const [refreshing, setRefreshing] = useState(false);
+    const [refreshError, setRefreshError] = useState('');
     const [updatingId, setUpdatingId] = useState(null);
     const [wateringErrors, setWateringErrors] = useState({});
     const [highlightedId, setHighlightedId] = useState(null);
@@ -47,6 +49,7 @@ export default function RemindersScreen({
     const focused = useRef(false);
     const plantsRef = useRef([]);
     const requestId = useRef(0);
+    const requestPending = useRef(false);
     const writeRevision = useRef(0);
     const mutationPending = useRef(false);
     const confirmationPending = useRef(false);
@@ -65,15 +68,23 @@ export default function RemindersScreen({
         }
     }, []);
 
-    const loadPlants = useCallback(async () => {
-        if (!focused.current) {
+    const loadPlants = useCallback(async (isRefresh = false) => {
+        if (!focused.current || requestPending.current
+            || (isRefresh && (mutationPending.current || confirmationPending.current))) {
             return;
         }
 
+        requestPending.current = true;
         const currentRequest = ++requestId.current;
         const isCurrent = () => mounted.current && focused.current && requestId.current === currentRequest;
-        setLoading(true);
-        setLoadError('');
+        setRefreshError('');
+        if (isRefresh) {
+            setRefreshing(true);
+        } else {
+            setLoading(true);
+            setLoadError('');
+            setRefreshing(false);
+        }
 
         try {
             let data;
@@ -87,21 +98,27 @@ export default function RemindersScreen({
             if (isCurrent()) {
                 plantsRef.current = data;
                 setPlants(data);
+                refreshToday();
             }
         } catch (err) {
             if (isCurrent()) {
-                setLoadError(
-                    typeof err?.message === 'string' && err.message
-                        ? err.message
-                        : 'Could not load your reminders. Please try again.',
-                );
+                const message = typeof err?.message === 'string' && err.message
+                    ? err.message
+                    : 'Could not load your reminders. Please try again.';
+                if (isRefresh) {
+                    setRefreshError(message);
+                } else {
+                    setLoadError(message);
+                }
             }
         } finally {
             if (isCurrent()) {
+                requestPending.current = false;
                 setLoading(false);
+                setRefreshing(false);
             }
         }
-    }, []);
+    }, [refreshToday]);
 
     useFocusEffect(useCallback(() => {
         focused.current = true;
@@ -109,6 +126,7 @@ export default function RemindersScreen({
         return () => {
             focused.current = false;
             requestId.current += 1;
+            requestPending.current = false;
         };
     }, [loadPlants]));
 
@@ -277,7 +295,7 @@ export default function RemindersScreen({
     if (loadError) {
         return <ErrorMessage
             message={loadError}
-            onRetry={loadPlants}
+            onRetry={() => loadPlants()}
             fullScreen
             style={styles.screen}
         />;
@@ -292,6 +310,16 @@ export default function RemindersScreen({
                 contentInsetAdjustmentBehavior="never"
                 showsVerticalScrollIndicator={false}
                 onContentSizeChange={queueTargetScroll}
+                alwaysBounceVertical
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={() => loadPlants(true)}
+                        enabled={!loading && !updatingId}
+                        colors={[colors.primaryGreen]}
+                        tintColor={colors.primaryGreen}
+                    />
+                }
             >
                 <View
                     ref={contentRef}
@@ -306,16 +334,20 @@ export default function RemindersScreen({
                             <Text style={styles.subtitle}>A little care, right on time.</Text>
                         </View>
                         <Pressable
-                            style={({ pressed }) => [styles.headerIcon, updatingId && styles.disabled, pressed && styles.pressed]}
-                            onPress={loadPlants}
-                            disabled={Boolean(updatingId)}
+                            style={({ pressed }) => [styles.headerIcon, (updatingId || refreshing) && styles.disabled, pressed && styles.pressed]}
+                            onPress={() => loadPlants(true)}
+                            disabled={Boolean(updatingId) || refreshing}
                             accessibilityRole="button"
                             accessibilityLabel="Refresh reminders"
-                            accessibilityState={{ disabled: Boolean(updatingId) }}
+                            accessibilityState={{ disabled: Boolean(updatingId) || refreshing, busy: refreshing }}
                         >
                             <Ionicons name="refresh-outline" size={26} color={colors.primaryGreen} />
                         </Pressable>
                     </View>
+
+                    {refreshError ? (
+                        <Text style={styles.refreshError} accessibilityRole="alert">{refreshError}</Text>
+                    ) : null}
 
                     {targetMissing ? (
                         <View style={styles.targetNotice}>
@@ -495,6 +527,11 @@ const styles = StyleSheet.create({
         fontSize: 13,
         lineHeight: 20,
         color: colors.secondaryText,
+    },
+    refreshError: {
+        color: '#A63D32',
+        fontSize: 13,
+        lineHeight: 19,
     },
     scrollContent: {
         flexGrow: 1,

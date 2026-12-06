@@ -219,7 +219,7 @@ export default function EditPlantScreen({
                 changes.imagePath = uploadedPhoto.imageUrl;
             }
 
-            const editedPlant = await editPlant(plantId, changes);
+            editedPlant = await editPlant(plantId, changes);
 
             if (mounted.current) {
                 setPlantData(editedPlant);

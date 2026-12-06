@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Botanify",
-    "slug": "Botanify",
+    "slug": "botanify",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -33,6 +33,12 @@
           "microphonePermission": false
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "3e29ad6b-666d-4e9d-a8d7-3b6b9ba51646"
+      }
+    },
+    "owner": "msukalinskis-team"
   }
 }

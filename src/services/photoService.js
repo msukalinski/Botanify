@@ -33,7 +33,7 @@ export async function uploadPlantPhoto(photo) {
         throw new Error('Please choose a JPEG, PNG, or WebP photo.');
     }
 
-    if (!file.exists || file.size === 0) {
+    if (file.exists === false || file.size === 0) {
         throw new Error('The selected photo could not be read.');
     }
 

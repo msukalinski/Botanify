@@ -54,16 +54,6 @@ export default function PlantCard({
                         </View>
                     )}
                 </Pressable>
-                <Pressable
-                    style={({ pressed }) => [styles.plantMenu, pressed && styles.pressed]}
-                    onPress={onMenuPress}
-                    accessibilityRole="button"
-                    accessibilityLabel={`More options for ${plant.name}`}
-                >
-                    <View style={styles.menuBackground}>
-                        <Ionicons name="ellipsis-horizontal" size={18} color={colors.mainText} />
-                    </View>
-                </Pressable>
             </View>
             <Pressable
                 style={({ pressed }) => [styles.plantInfo, pressed && styles.pressed]}
