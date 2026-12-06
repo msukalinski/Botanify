@@ -156,8 +156,6 @@ export default function CreatePlantScreen({
 
             if (photo) {
                 uploadedPhoto = await uploadPlantPhoto(photo);
-
-                console.log('Uploaded photo', uploadedPhoto);
             }
 
             createdPlant = await createPlant({
