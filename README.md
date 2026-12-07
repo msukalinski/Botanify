@@ -4,7 +4,9 @@ A mobile app for keeping houseplant care organized.
 
 **[Android APK — open the Expo build page](https://expo.dev/accounts/msukalinskis-team/projects/botanify/builds/a0d15a1d-a64d-4dae-a9e5-de1ffb93c5fc)**
 
-**[Download Android APK from GitHub Releases](https://github.com/msukalinski/Botanify/releases/tag/v1.0.0)**
+**[Download Android APK Link from GitHub Releases](https://github.com/msukalinski/Botanify/releases/tag/v1.0.0)**
+
+**[Download Android APK File from GitHub Releases](https://github.com/msukalinski/Botanify/releases/download/v1.0.0/Botainy.v1.0.0.apk)**
 
 Open the build page to download or install the Android APK. This standalone app runs without Expo Go or a development server. An internet connection is needed for account access, plant data, and photo uploads.
 
