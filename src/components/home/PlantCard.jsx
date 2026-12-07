@@ -33,7 +33,6 @@ export default function PlantCard({
     plant,
     width,
     onPress,
-    onMenuPress
 }) {
     const status = statusStyles[plant.status] ?? statusStyles.unknown;
 

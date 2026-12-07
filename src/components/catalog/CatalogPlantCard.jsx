@@ -40,7 +40,6 @@ export default function CatalogPlantCard({
     plant,
     width,
     onPress,
-    onMenuPress,
 }) {
     const status = statusStyles[plant.status] ?? statusStyles.unknown;
 

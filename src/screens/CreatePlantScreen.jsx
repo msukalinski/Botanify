@@ -96,7 +96,7 @@ export default function CreatePlantScreen({
             if (!result.canceled) {
                 setPhoto(result.assets[0]);
             }
-        } catch (err) {
+        } catch {
             setPhotoError('Could not open the photo picker. Please try again.');
         }
     }
