@@ -1,8 +1,6 @@
 import { Image, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@react-native-vector-icons/ionicons";
 
-import samplePlants from "../../data/plants";
-
 import { colors } from "../../theme";
 
 export default function HomeHeader() {
@@ -21,7 +19,7 @@ export default function HomeHeader() {
             </View>
             <View style={styles.heroArt} accessible={false}>
                 <View style={styles.heroBlob} />
-                <Image source={samplePlants[0].image} style={styles.heroImage} />
+                <Image source={require('../../../assets/plants/pothos.jpg')} style={styles.heroImage} />
                 <View style={styles.heroLeafBadge}>
                     <Ionicons name="leaf" size={22} color={colors.primaryGreen} />
                 </View>
