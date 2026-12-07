@@ -333,16 +333,9 @@ export default function RemindersScreen({
                             <Text style={styles.title} accessibilityRole="header">Reminders</Text>
                             <Text style={styles.subtitle}>A little care, right on time.</Text>
                         </View>
-                        <Pressable
-                            style={({ pressed }) => [styles.headerIcon, (updatingId || refreshing) && styles.disabled, pressed && styles.pressed]}
-                            onPress={() => loadPlants(true)}
-                            disabled={Boolean(updatingId) || refreshing}
-                            accessibilityRole="button"
-                            accessibilityLabel="Refresh reminders"
-                            accessibilityState={{ disabled: Boolean(updatingId) || refreshing, busy: refreshing }}
-                        >
-                            <Ionicons name="refresh-outline" size={26} color={colors.primaryGreen} />
-                        </Pressable>
+                        <View style={styles.headerIcon} accessible={false}>
+                            <Ionicons name='notifications-outline' size={26} color={colors.primaryGreen} />
+                        </View>
                     </View>
 
                     {refreshError ? (
