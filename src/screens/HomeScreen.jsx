@@ -157,18 +157,6 @@ export default function HomeScreen({
                     />
                 ) : (
                     <>
-                        <View style={styles.searchBar}>
-                            <Ionicons name="search-outline" size={22} color={colors.secondaryText} />
-                            <TextInput
-                                style={styles.searchInput}
-                                placeholder="Search plants, care tips, or problems..."
-                                placeholderTextColor={colors.secondaryText}
-                                accessibilityLabel="Search plants, care tips"
-                                returnKeyType="search"
-                                autoCorrect={false}
-                            />
-                        </View>
-
                         <View style={styles.section}>
                             <SectionHeader
                                 title="My Plants"
