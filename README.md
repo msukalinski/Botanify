@@ -10,6 +10,9 @@ A mobile app for keeping houseplant care organized.
 
 Open the build page to download or install the Android APK. This standalone app runs without Expo Go or a development server. An internet connection is needed for account access, plant data, and photo uploads.
 
+Demo user:
+- email: pesho@abv.bg, password: asdasd;
+
 ## Functional Guide
 
 ### Project Overview
